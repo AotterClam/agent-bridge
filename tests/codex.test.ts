@@ -249,6 +249,23 @@ test("keeps batch names collision-free and respects named/none tool selection", 
   });
 });
 
+test("hands a made-up function to the caller instead of ending the turn", async () => {
+  await withCodex(`
+    if (request.method === "thread/start") send({ id: request.id, result: { thread: { id: "test" } } });
+    if (request.method === "turn/start") {
+      send({ id: request.id, result: {} });
+      send({ method: "rawResponseItem/completed", params: { item: {
+        type: "function_call", call_id: "made-up", name: "browser_navigate", arguments: JSON.stringify({ url: "https://example.com" })
+      } } });
+      send({ method: "rawResponse/completed", params: {} });
+    }
+  `, async () => {
+    const result = await runCodex(input);
+    expect(result.finishReason).toBe("tool_calls");
+    expect(result.toolCalls).toEqual([{ id: "made-up", name: "browser_navigate", arguments: { url: "https://example.com" } }]);
+  });
+});
+
 test("unnamespaced discovery and foreign namespaces remain refused", async () => {
   for (const [name, namespace] of [["tool_search_tool", null], ["tool_search_tool", "functions"], ["lookup", "private_mcp"], ["lookup", "tool_search"]]) {
     await withCodex(`
