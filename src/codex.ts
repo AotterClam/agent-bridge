@@ -315,6 +315,17 @@ function codexHandshakeError(reason: "aborted" | "timeout", timeoutMs?: number) 
   );
 }
 
+/**
+ * A function the model made up rather than one Codex has: GPT-6 Sol calls browser_navigate, trained on Codex's own
+ * tools, though the bridge offers none. Refusing it ended the whole turn; it goes to the caller like any call instead,
+ * as an OpenAI-compatible API returns one, and the caller's runtime answers that no such tool exists. Discovery, the
+ * batch tool, foreign namespaces and a turn that allowed no tool stay refused.
+ */
+function madeUp(name: unknown) {
+  return typeof name === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(name) &&
+    name !== "tool_search_tool" && !name.startsWith("__agent_bridge_batch");
+}
+
 export function completedCodexTurn(
   content: string,
   toolCalls: ChatTurn["toolCalls"],
@@ -1074,7 +1085,7 @@ class CodexSession {
         const tools = selectedTools(this.waiter.input);
         for (const [index, value] of calls.entries()) {
           const call = record(value);
-          if (!tools.some(({ function: tool }) => tool.name === call.name)) {
+          if (!tools.some(({ function: tool }) => tool.name === call.name) && !(madeUp(call.name) && !batch && tools.length)) {
             throw new Error(`Codex returned an unknown host tool call: ${String(call.name)}`);
           }
           if (!call.arguments || typeof call.arguments !== "object" || Array.isArray(call.arguments)) {
