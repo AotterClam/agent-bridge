@@ -161,6 +161,34 @@ test("sends image and PDF bytes as Claude content blocks", async () => {
   ]);
 });
 
+test("a longer transcript begins with the content blocks of the shorter one", async () => {
+  const image = { type: "image_url", image_url: "data:image/png;base64,iVBORw0KGgo=" };
+  const messages = [
+    { role: "system", content: "be brief" },
+    { role: "user", content: [{ type: "text", text: "look" }, image] },
+    { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "ask", arguments: "{}" } }] },
+    { role: "tool", tool_call_id: "c1", content: "rows" },
+    { role: "user", content: [{ type: "text", text: "again" }, image] }
+  ];
+  const blocks = async (count: number) => {
+    let content: any[] = [];
+    const queryFn = ({ prompt }: any) => Object.assign(
+      (async function* () {
+        for await (const message of prompt) content = message.message.content;
+        yield { type: "assistant", parent_tool_use_id: null, message: { content: [{ type: "text", text: "ok" }] } };
+      })(),
+      { close() {} }
+    );
+    await runClaudeTurn(chatRequestSchema.parse({ model: "claude-sonnet", messages: messages.slice(0, count) }), { queryFn });
+    return content;
+  };
+  const [short, long] = [await blocks(2), await blocks(5)];
+  expect(short.map(({ type }) => type)).toEqual(["text", "text", "image"]);
+  expect(long.map(({ type }) => type)).toEqual(["text", "text", "image", "text", "text", "text", "image"]);
+  expect(long.slice(0, short.length)).toEqual(short);
+  expect(long[3].text).toContain('"id":"c1"');
+});
+
 test("does not report reasoning when a model withholds its thinking text", () => {
   const thinking = (text: string) => ({
     type: "content_block_delta",

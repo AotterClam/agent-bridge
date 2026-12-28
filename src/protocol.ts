@@ -165,8 +165,8 @@ function userTranscriptContent(value: z.infer<typeof userContent>) {
   });
 }
 
-export function promptFor(messages: ChatRequest["messages"], choice: ChatRequest["tool_choice"]) {
-  const transcript = messages.map((message) => {
+function transcriptEntries(messages: ChatRequest["messages"]) {
+  return messages.map((message) => {
     if (message.role === "assistant") {
       return {
         role: message.role,
@@ -190,20 +190,39 @@ export function promptFor(messages: ChatRequest["messages"], choice: ChatRequest
           : text(message.content)
     };
   });
-  const instruction =
-    choice === "required"
+}
+
+function choiceInstruction(choice: ChatRequest["tool_choice"]) {
+  return choice === "required"
       ? "You must call one of the supplied functions."
       : typeof choice === "object"
         ? `You must call ${JSON.stringify(choice.function.name)}.`
         : choice === "none"
           ? "Do not call a function."
           : "Answer or call a supplied function as appropriate.";
+}
+
+export function promptFor(messages: ChatRequest["messages"], choice: ChatRequest["tool_choice"]) {
   return [
     "Produce exactly one assistant turn for this OpenAI chat transcript.",
-    instruction,
+    choiceInstruction(choice),
     "Preserve tool-call IDs and never invent a tool result.",
-    JSON.stringify(transcript)
+    JSON.stringify(transcriptEntries(messages))
   ].join("\n\n");
+}
+
+/**
+ * The same prompt as one text per message, so a longer transcript begins with exactly the texts of the shorter one.
+ * A prompt cache matches whole content blocks: the transcript as one block is a new block every step.
+ */
+export function promptTextsFor(messages: ChatRequest["messages"], choice: ChatRequest["tool_choice"]) {
+  const head = [
+    "Produce exactly one assistant turn for this OpenAI chat transcript, one JSON message per line.",
+    choiceInstruction(choice),
+    "Preserve tool-call IDs and never invent a tool result.",
+    ""
+  ].join("\n\n");
+  return transcriptEntries(messages).map((entry, index) => `${index ? "" : head}${JSON.stringify(entry)}\n`);
 }
 
 export function selectedTools(input: ChatRequest) {

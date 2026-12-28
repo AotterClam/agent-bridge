@@ -4,7 +4,7 @@ import {
   tool as claudeTool,
 } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { promptFor, selectedTools } from "./protocol.js";
+import { promptTextsFor, selectedTools } from "./protocol.js";
 import {
   decodeImageDataUrl,
   fileInputs,
@@ -157,8 +157,9 @@ function preserveToolSchemas(mcpServer, tools) {
   return mcpServer;
 }
 
-async function* structuredPrompt(input) {
-  const content = [{ type: "text", text: promptFor(input.messages, input.tool_choice) }];
+function attachments(message) {
+  const input = { messages: [message] };
+  const content = [];
   for (const image of imageInputs(input)) {
     if (image.url.startsWith("data:")) {
       const decoded = decodeImageDataUrl(image.url);
@@ -187,17 +188,21 @@ async function* structuredPrompt(input) {
       ...(file.filename ? { title: file.filename } : {}),
     });
   }
-  yield {
-    type: "user",
-    message: { role: "user", content },
-    parent_tool_use_id: null,
-  };
+  return content;
 }
 
-function sdkPrompt(input) {
-  return imageInputs(input).length || fileInputs(input).length
-    ? structuredPrompt(input)
-    : promptFor(input.messages, input.tool_choice);
+// One block per message, its attachments right after it: the next step only adds blocks at the end, so Claude reads
+// the earlier ones from its cache. The cache looks back 20 blocks; a step that adds more is written again once.
+async function* sdkPrompt(input) {
+  const texts = promptTextsFor(input.messages, input.tool_choice);
+  yield {
+    type: "user",
+    message: {
+      role: "user",
+      content: input.messages.flatMap((message, index) => [{ type: "text", text: texts[index] }, ...attachments(message)]),
+    },
+    parent_tool_use_id: null,
+  };
 }
 
 export function streamEventDelta(event, toolCallIndexes = new Map()) {
